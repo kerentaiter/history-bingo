@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>בינגו אימפריאליזם · ניהול</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Secular+One&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap" style="max-width:1280px">
+  <header class="brand">
+    <div class="ball">B</div>
+    <div>
+      <h1>ניהול המשחק</h1>
+      <div class="eyebrow">בינגו אימפריאליזם · היסטוריה ט׳</div>
+    </div>
+  </header>
+  <div id="conn" class="pill bad" hidden>אין חיבור לשרת. מתחבר מחדש…</div>
+
+  <section id="login" class="card" style="max-width:460px">
+    <h2>כניסת מנהלת המשחק</h2>
+    <form id="loginForm" class="row">
+      <input id="pw" type="password" placeholder="סיסמה" autocomplete="current-password">
+      <button type="submit">כניסה</button>
+    </form>
+    <div id="loginErr" class="error"></div>
+  </section>
+
+  <div id="main" class="console" hidden>
+    <!-- עמודה 1: שאלות -->
+    <div class="wrap" style="max-width:none;width:100%">
+      <section class="card" id="currentCard">
+        <div class="row" style="justify-content:space-between">
+          <h2>השאלה המוצגת</h2>
+          <span id="qState" class="pill"></span>
+        </div>
+        <div id="curEmpty" class="muted">לא מוצגת שאלה. בחרו שאלה מהרשימה למטה כדי להציג אותה לכל התלמידים.</div>
+        <div id="curBox" hidden>
+          <div class="eyebrow">שאלה <span id="curNum" class="qnum tabnum"></span></div>
+          <div id="curText" class="question"></div>
+          <div style="margin-top:8px">תשובה: <b id="curAns" style="color:var(--accent)"></b></div>
+          <div class="stats" style="margin-top:12px">
+            <div class="stat"><b id="stAnswered" class="tabnum">0</b>ענו</div>
+            <div class="stat"><b id="stCorrect" class="tabnum">0</b>צדקו</div>
+            <div class="stat"><b id="stOnBoard" class="tabnum">0</b>כיסו בלוח</div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button id="closeQ">סגירת השאלה וחשיפת התשובה</button>
+            <button id="clearQ" class="secondary">הסתרת השאלה</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2>רשימת השאלות</h2>
+          <span id="askedCount" class="pill tabnum"></span>
+        </div>
+        <div class="muted" style="font-size:.9rem">לחיצה על שאלה מציגה אותה לכולם. המספר בצד הוא כמה תלמידים בחרו את התשובה ללוח.</div>
+        <div id="qlist" class="qlist"></div>
+      </section>
+    </div>
+
+    <!-- עמודה 2: תלמידים -->
+    <div class="wrap" style="max-width:none;width:100%">
+      <section class="card">
+        <div class="stats">
+          <div class="stat"><b id="stPlayers" class="tabnum">0</b>נרשמו</div>
+          <div class="stat"><b id="stBoards" class="tabnum">0</b>יצרו לוח</div>
+          <div class="stat"><b id="stWinners" class="tabnum">0</b>השלימו בינגו</div>
+        </div>
+        <div>
+          <div class="eyebrow">קישור לתלמידים</div>
+          <div class="row"><div id="playerLink" class="linkbox" style="flex:1 1 200px"></div><button id="copyLink" class="secondary icon-btn">העתקה</button></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>לוח הנקודות</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>שם</th><th>לוח</th><th>נקודות</th><th>תשובה נוכחית</th><th></th></tr></thead>
+            <tbody id="scores"></tbody>
+          </table>
+        </div>
+        <div id="noPlayers" class="muted">עדיין אין תלמידים. שלחו להם את הקישור למעלה.</div>
+      </section>
+
+      <section class="card">
+        <h3>איפוס המשחק</h3>
+        <div class="muted" style="font-size:.9rem">מוחק את כל התלמידים, הלוחות והנקודות.</div>
+        <div class="row">
+          <button id="resetBtn" class="danger">איפוס משחק</button>
+          <span id="resetConfirm" hidden class="row">
+            <b>בטוח?</b>
+            <button id="resetYes" class="danger">כן, למחוק הכול</button>
+            <button id="resetNo" class="secondary">ביטול</button>
+          </span>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const socket = io();
+const PWK = 'bingoAdminPw';
+let S = null;
+
+$('playerLink').textContent = location.origin + '/';
+$('copyLink').onclick = () => {
+  navigator.clipboard.writeText(location.origin + '/').then(() => { $('copyLink').textContent = 'הועתק'; setTimeout(() => $('copyLink').textContent = 'העתקה', 1500); })
+    .catch(() => { const r = document.createRange(); r.selectNodeContents($('playerLink')); getSelection().removeAllRanges(); getSelection().addRange(r); });
+};
+
+function auth(pw, silent) {
+  socket.emit('admin:auth', { password: pw }, r => {
+    if (r.error) { if (!silent) $('loginErr').textContent = r.error; try { sessionStorage.removeItem(PWK); } catch {} return; }
+    try { sessionStorage.setItem(PWK, pw); } catch {}
+    $('login').hidden = true; $('main').hidden = false;
+  });
+}
+socket.on('connect', () => { $('conn').hidden = true; let pw = null; try { pw = sessionStorage.getItem(PWK); } catch {} if (pw) auth(pw, true); });
+socket.on('disconnect', () => { $('conn').hidden = false; });
+$('loginForm').onsubmit = e => { e.preventDefault(); $('loginErr').textContent = ''; auth($('pw').value); };
+
+socket.on('admin:state', s => { S = s; render(); });
+
+function render() {
+  const cur = S.current;
+  $('curEmpty').hidden = !!cur; $('curBox').hidden = !cur;
+  const qs = $('qState');
+  qs.textContent = !cur ? 'אין שאלה' : cur.closed ? 'סגורה' : 'פתוחה לתשובות';
+  qs.className = 'pill' + (cur && !cur.closed ? ' gold' : '');
+  if (cur) {
+    $('curNum').textContent = cur.number;
+    $('curText').textContent = cur.text;
+    $('curAns').textContent = S.questions[cur.id].word;
+    const ans = S.players.map(p => p.currentAnswer).filter(Boolean);
+    $('stAnswered').textContent = ans.length;
+    $('stCorrect').textContent = ans.filter(a => a.correct).length;
+    $('stOnBoard').textContent = ans.filter(a => a.onBoard).length;
+    $('closeQ').disabled = cur.closed;
+  }
+
+  const list = $('qlist'); list.innerHTML = '';
+  S.questions.forEach(q => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'qitem' + (q.asked ? ' asked' : '') + (cur && cur.id === q.id ? ' current' : '');
+    const n = document.createElement('span'); n.className = 'n tabnum'; n.textContent = q.id + 1;
+    const body = document.createElement('span');
+    const t = document.createElement('div'); t.textContent = q.q;
+    const a = document.createElement('div'); a.className = 'ans'; a.textContent = q.word + (q.asked ? ' · נשאלה' : '');
+    body.append(t, a);
+    const c = document.createElement('span'); c.className = 'pill tabnum'; c.title = 'מספר הלוחות שבהם המילה מופיעה'; c.textContent = q.count + '/9';
+    b.append(n, body, c);
+    b.onclick = () => socket.emit('admin:ask', { qid: q.id });
+    list.appendChild(b);
+  });
+  $('askedCount').textContent = 'נשאלו ' + S.questions.filter(q => q.asked).length + ' מתוך ' + S.questions.length;
+
+  const ps = [...S.players].sort((a, b) => b.score - a.score || (a.wonAt || Infinity) - (b.wonAt || Infinity) || a.name.localeCompare(b.name, 'he'));
+  $('stPlayers').textContent = ps.length;
+  $('stBoards').textContent = ps.filter(p => p.hasBoard).length;
+  $('stWinners').textContent = ps.filter(p => p.won).length;
+  $('noPlayers').hidden = ps.length > 0;
+  const tb = $('scores'); tb.innerHTML = '';
+  ps.forEach((p, i) => {
+    const tr = document.createElement('tr'); if (p.won) tr.className = 'winner';
+    const td = (txt, cls) => { const d = document.createElement('td'); if (cls) d.className = cls; if (txt != null) d.textContent = txt; tr.appendChild(d); return d; };
+    td(i + 1, 'tabnum');
+    const nm = td(p.name); if (p.won) { const w = document.createElement('span'); w.className = 'pill gold'; w.style.marginInlineStart = '6px'; w.textContent = 'בינגו!'; nm.appendChild(w); }
+    const bd = td();
+    if (p.board) {
+      const m = document.createElement('span'); m.className = 'mini';
+      m.title = p.board.map(c => (c.covered ? '✓ ' : '') + c.word).join(' · ');
+      p.board.forEach(c => { const x = document.createElement('i'); if (c.covered) x.className = 'on'; m.appendChild(x); });
+      bd.appendChild(m);
+      const s = document.createElement('span'); s.className = 'muted tabnum'; s.style.marginInlineStart = '6px'; s.textContent = p.covered + '/9'; bd.appendChild(s);
+    } else { bd.className = 'muted'; bd.textContent = 'בוחר/ת מילים'; }
+    td(p.score, 'tabnum').style.fontWeight = '700';
+    const ca = td();
+    if (cur && p.currentAnswer) {
+      const pill = document.createElement('span');
+      const a = p.currentAnswer;
+      pill.className = 'pill ' + (a.correct ? 'good' : 'bad');
+      pill.textContent = a.text + ' · ' + a.points + ' נק׳';
+      ca.appendChild(pill);
+    } else if (cur && p.hasBoard) { ca.className = 'muted'; ca.textContent = '—'; }
+    const act = td();
+    const rm = document.createElement('button'); rm.className = 'secondary icon-btn'; rm.textContent = 'הסרה'; rm.title = 'הסרת התלמיד/ה מהמשחק';
+    rm.onclick = () => {
+      if (rm.dataset.armed) socket.emit('admin:removePlayer', { id: p.id });
+      else { rm.dataset.armed = 1; rm.textContent = 'לאשר?'; rm.className = 'danger icon-btn'; setTimeout(() => { rm.dataset.armed = ''; rm.textContent = 'הסרה'; rm.className = 'secondary icon-btn'; }, 3000); }
+    };
+    act.appendChild(rm);
+    tb.appendChild(tr);
+  });
+}
+
+$('closeQ').onclick = () => socket.emit('admin:close');
+$('clearQ').onclick = () => socket.emit('admin:clearQuestion');
+$('resetBtn').onclick = () => { $('resetConfirm').hidden = false; $('resetBtn').hidden = true; };
+$('resetNo').onclick = () => { $('resetConfirm').hidden = true; $('resetBtn').hidden = false; };
+$('resetYes').onclick = () => { socket.emit('admin:reset'); $('resetNo').onclick(); };
+</script>
+</body>
+</html>

@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>בינגו אימפריאליזם</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Secular+One&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="brand">
+    <div class="ball">B</div>
+    <div>
+      <h1>בינגו אימפריאליזם</h1>
+      <div class="eyebrow">היסטוריה ט׳ · המעצמות האירופיות באפריקה ובמזרח אסיה במאה ה־19</div>
+    </div>
+  </header>
+
+  <div id="conn" class="pill bad" hidden>אין חיבור לשרת. מתחבר מחדש…</div>
+
+  <!-- שלב 1: שם -->
+  <section id="s-join" class="card" hidden>
+    <h2>ברוכים הבאים למשחק</h2>
+    <p class="muted" style="margin:0">הקלידו שם פרטי ושם משפחה, כדי שהמורה תדע של מי הלוח.</p>
+    <form id="joinForm" class="row">
+      <input id="name" type="text" autocomplete="name" placeholder="שם מלא" maxlength="40">
+      <button type="submit">כניסה למשחק</button>
+    </form>
+    <div id="joinErr" class="error"></div>
+  </section>
+
+  <!-- שלב 2: בחירת מילים -->
+  <section id="s-pick" hidden>
+    <div class="card">
+      <h2>בחרו 9 מילים ללוח שלכם</h2>
+      <p class="muted" style="margin:0">כל מילה היא תשובה לאחת מ־30 השאלות שהמורה תשאל. כל מילה יכולה להופיע אצל 9 תלמידים לכל היותר. כשהיא נתפסת, היא נסגרת לבחירה.</p>
+      <div id="words" class="words"></div>
+    </div>
+    <div class="sticky-bar" style="margin-top:14px">
+      <div><b id="selCount" class="tabnum">0</b> / 9 נבחרו</div>
+      <div class="error" id="pickErr" style="min-height:0;flex:1 1 200px"></div>
+      <button id="makeBoard" disabled>יצירת לוח הבינגו</button>
+    </div>
+  </section>
+
+  <!-- שלב 3: משחק -->
+  <section id="s-game" hidden>
+    <div class="wrap">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <div class="eyebrow">שחקן/ית</div>
+            <h3 id="meName"></h3>
+          </div>
+          <div style="text-align:left">
+            <div class="eyebrow">נקודות</div>
+            <div id="meScore" class="score-big tabnum">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="qCard">
+        <div id="qWait" class="muted">הלוח מוכן. מחכים שהמורה תציג שאלה…</div>
+        <div id="qBox" hidden>
+          <div class="eyebrow">שאלה <span id="qNum" class="qnum tabnum"></span></div>
+          <div id="qText" class="question"></div>
+          <form id="ansForm" class="row" style="margin-top:12px">
+            <input id="answer" type="text" autocomplete="off" placeholder="הקלידו את התשובה" maxlength="80">
+            <button type="submit">שליחה</button>
+          </form>
+          <div id="ansErr" class="error"></div>
+          <div id="feedback" class="feedback" hidden></div>
+          <div id="reveal" class="muted" hidden></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2>הלוח שלי</h2>
+          <span id="coveredCount" class="pill tabnum">0 / 9</span>
+        </div>
+        <div id="board" class="board"></div>
+        <p class="muted" style="margin:0;font-size:.9rem">תשובה נכונה שנמצאת בלוח: 2 נקודות והמילה מוסתרת. תשובה נכונה שלא בלוח: נקודה אחת.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="win" class="win" hidden>
+  <canvas id="fx"></canvas>
+  <div class="win-box">
+    <h1>כל הכבוד!</h1>
+    <p>השלמת את כל הבינגו.<br>אפשר לבוא לקחת את הפרס 🏆</p>
+    <p id="winScore" class="tabnum" style="font-size:1.1rem;opacity:.85"></p>
+    <button id="winClose" class="secondary" style="color:#fff;border-color:rgba(255,255,255,.5)">חזרה ללוח</button>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/fireworks.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const socket = io();
+const LS = 'bingoPlayerId';
+let me = null, words = [], counts = [], MAX = 9, SIZE = 9, question = null;
+const selected = new Set();
+let winShown = false;
+
+function getPid() { try { return localStorage.getItem(LS); } catch { return null; } }
+function setPid(v) { try { v ? localStorage.setItem(LS, v) : localStorage.removeItem(LS); } catch {} }
+
+socket.on('connect', () => { $('conn').hidden = true; socket.emit('player:hello', { playerId: getPid() }); });
+socket.on('disconnect', () => { $('conn').hidden = false; });
+socket.on('words', d => { words = d.words; counts = d.counts; MAX = d.max; SIZE = d.size; renderPicker(); });
+socket.on('question', q => { question = q; renderQuestion(); });
+socket.on('me', p => {
+  if (!p) { if (me || getPid()) setPid(null); me = null; selected.clear(); winShown = false; }
+  const prevWon = me && me.won;
+  me = p; render();
+  if (me && me.won && !winShown) { winShown = true; showWin(); }
+});
+
+function show(id) { ['s-join', 's-pick', 's-game'].forEach(s => $(s).hidden = s !== id); }
+function render() {
+  if (!me) { show('s-join'); return; }
+  if (!me.board) { show('s-pick'); renderPicker(); return; }
+  show('s-game');
+  $('meName').textContent = me.name;
+  $('meScore').textContent = me.score;
+  const b = $('board'); b.innerHTML = '';
+  let cov = 0;
+  me.board.forEach(c => {
+    const d = document.createElement('div');
+    d.className = 'cell' + (c.covered ? ' covered' : '');
+    d.textContent = c.word;
+    if (c.covered) cov++;
+    b.appendChild(d);
+  });
+  $('coveredCount').textContent = cov + ' / 9';
+  renderQuestion();
+}
+
+function renderPicker() {
+  if (!me || me.board) return;
+  const box = $('words'); box.innerHTML = '';
+  words.forEach(w => {
+    const left = MAX - counts[w.id];
+    const isSel = selected.has(w.id);
+    const full = left <= 0 && !isSel;
+    if (full) selected.delete(w.id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'word' + (isSel ? ' sel' : '') + (full ? ' full' : '');
+    btn.disabled = full || (!isSel && selected.size >= SIZE);
+    const t = document.createElement('span'); t.textContent = w.word;
+    const l = document.createElement('span'); l.className = 'left';
+    l.textContent = full ? 'נתפסה' : 'נשארו ' + left + ' מקומות';
+    btn.append(t, l);
+    btn.onclick = () => { isSel ? selected.delete(w.id) : selected.add(w.id); $('pickErr').textContent = ''; renderPicker(); };
+    box.appendChild(btn);
+  });
+  $('selCount').textContent = selected.size;
+  $('makeBoard').disabled = selected.size !== SIZE;
+}
+
+function renderQuestion() {
+  if (!me || !me.board) return;
+  const q = question;
+  $('qWait').hidden = !!q; $('qBox').hidden = !q;
+  if (!q) return;
+  $('qNum').textContent = q.number;
+  $('qText').textContent = q.text;
+  const a = me.answered;
+  const canAnswer = !a && !q.closed;
+  $('answer').disabled = !canAnswer;
+  $('ansForm').querySelector('button').disabled = !canAnswer;
+  if ($('qText').dataset.qid !== String(q.id)) { $('qText').dataset.qid = q.id; $('answer').value = ''; $('ansErr').textContent = ''; }
+  const fb = $('feedback');
+  if (a) {
+    fb.hidden = false;
+    $('answer').value = a.text;
+    if (a.correct && a.onBoard) { fb.className = 'feedback good'; fb.textContent = 'נכון! המילה מופיעה בלוח שלך וכוסתה. +2 נקודות'; }
+    else if (a.correct) { fb.className = 'feedback good'; fb.textContent = 'נכון! המילה לא בלוח שלך. +1 נקודה'; }
+    else { fb.className = 'feedback bad'; fb.textContent = 'לא נכון הפעם. 0 נקודות'; }
+  } else if (q.closed) {
+    fb.hidden = false; fb.className = 'feedback'; fb.textContent = 'השאלה נסגרה.';
+  } else fb.hidden = true;
+  $('reveal').hidden = !(q.closed && q.answer);
+  if (q.closed && q.answer) $('reveal').textContent = 'התשובה הנכונה: ' + q.answer;
+}
+
+$('joinForm').onsubmit = e => {
+  e.preventDefault();
+  $('joinErr').textContent = '';
+  socket.emit('player:join', { name: $('name').value }, r => {
+    if (r.error) { $('joinErr').textContent = r.error; return; }
+    setPid(r.playerId);
+  });
+};
+$('makeBoard').onclick = () => {
+  $('makeBoard').disabled = true;
+  socket.emit('player:board', { words: [...selected] }, r => {
+    if (r.error) {
+      $('pickErr').textContent = r.error;
+      (r.full || []).forEach(w => selected.delete(w));
+      renderPicker();
+    }
+  });
+};
+$('ansForm').onsubmit = e => {
+  e.preventDefault();
+  $('ansErr').textContent = '';
+  socket.emit('player:answer', { text: $('answer').value }, r => { if (r.error) $('ansErr').textContent = r.error; });
+};
+
+function showWin() {
+  $('win').hidden = false;
+  $('winScore').textContent = 'צברת ' + me.score + ' נקודות';
+  Fireworks.start($('fx'));
+}
+$('winClose').onclick = () => { $('win').hidden = true; Fireworks.stop(); };
+</script>
+</body>
+</html>
