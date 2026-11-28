@@ -30,75 +30,17 @@ function save() {
   }, 300);
 }
 
-// ---------- answer matching ----------
-function norm(s) {
-  return String(s || '')
-    .replace(/[֑-ׇ]/g, '')            // ניקוד וטעמים
-    .replace(/[׳']/g, "'")
-    .replace(/[^א-תa-zA-Z0-9' ]+/g, ' ') // סימני פיסוק
-    .toLowerCase()
-    .replace(/[ךםןףץ]/g, c => ({ 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' })[c]) // אותיות סופיות
-    .replace(/\s+/g, ' ')
-    .trim();
+// ---------- אפשרויות בחירה ----------
+// ערבוב קבוע לכל שאלה (כולם רואים את אותו סדר, והתשובה הנכונה לא תמיד ראשונה)
+function shuffled(qid) {
+  const arr = QUESTIONS[qid].options.slice();
+  let a = (qid + 1) * 0x9E3779B9 + 7;
+  const rnd = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+  return arr;
 }
-function variants(s) {
-  const n = norm(s);
-  const noApos = n.replace(/'/g, '');
-  const noHe = noApos.split(' ').map(w => (w.length > 2 && w[0] === 'ה' ? w.slice(1) : w)).join(' ');
-  const set = new Set([n, noApos, noHe, noApos.replace(/ /g, ''), noHe.replace(/ /g, '')]);
-  return set;
-}
-function isCorrect(qid, text) {
-  const input = variants(text);
-  const q = QUESTIONS[qid];
-  for (const a of q.aliases.concat([q.word])) {
-    for (const av of variants(a)) {
-      if (!av) continue;
-      for (const iv of input) {
-        if (!iv) continue;
-        if (iv === av) return true;
-        // התשובה מכילה את המילה (למשל "ססיל רודס")
-        if (av.length >= 3 && (' ' + iv + ' ').includes(' ' + av + ' ')) return true;
-      }
-    }
-  }
-  return false;
-}
-
-// ---------- שגיאות כתיב ----------
-function lev(a, b) {
-  const m = a.length, n = b.length;
-  if (!m) return n; if (!n) return m;
-  let prev = Array.from({ length: n + 1 }, (_, j) => j);
-  for (let i = 1; i <= m; i++) {
-    const cur = [i];
-    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    prev = cur;
-  }
-  return prev[n];
-}
-function compact(s) { return [...variants(s)].map(v => v.replace(/ /g, '')).filter(Boolean); }
-function distTo(qid, inputs) {
-  const q = QUESTIONS[qid];
-  let best = Infinity, len = 0;
-  for (const a of q.aliases.concat([q.word])) for (const av of compact(a)) for (const iv of inputs) {
-    const d = lev(iv, av);
-    if (d < best) { best = d; len = av.length; }
-  }
-  return { d: best, len };
-}
-function tolerance(len) { return len <= 3 ? 0 : len <= 5 ? 1 : len <= 9 ? 2 : 3; }
-// 'exact' | 'typo' | false
-function checkAnswer(qid, text) {
-  if (isCorrect(qid, text)) return 'exact';
-  const inputs = compact(text);
-  if (!inputs.length) return false;
-  const t = distTo(qid, inputs);
-  if (t.d > tolerance(t.len)) return false;
-  // לא מקבלים אם התשובה קרובה יותר (או באותה מידה) למילה אחרת ברשימה
-  for (let i = 0; i < QUESTIONS.length; i++) if (i !== qid && distTo(i, inputs).d <= t.d) return false;
-  return 'typo';
-}
+const OPTIONS = QUESTIONS.map((_, i) => shuffled(i));
 
 // ---------- helpers ----------
 function wordCounts() {
@@ -108,15 +50,16 @@ function wordCounts() {
 }
 function publicQuestion() {
   if (state.current == null) return null;
-  return { id: state.current, text: QUESTIONS[state.current].q, number: state.asked.length, closed: state.closed,
-    answer: state.closed ? QUESTIONS[state.current].word : null };
+  const q = QUESTIONS[state.current];
+  return { id: state.current, text: q.q, number: state.asked.length, closed: state.closed, options: OPTIONS[state.current],
+    answer: state.closed ? q.word : null, correct: state.closed ? q.correct : null };
 }
 function playerView(p) {
   return {
     id: p.id, name: p.name, score: p.score, won: p.won,
     board: p.board ? p.board.map(w => ({ id: w, word: WORDS[w].word, covered: p.covered.includes(w), missed: (p.missed || []).includes(w) })) : null,
     answered: state.current != null && p.answers[state.current]
-      ? Object.assign({ answer: QUESTIONS[state.current].word }, p.answers[state.current]) : null,
+      ? Object.assign({ answer: QUESTIONS[state.current].word, correctOptions: QUESTIONS[state.current].correct }, p.answers[state.current]) : null,
   };
 }
 function adminView() {
@@ -128,7 +71,7 @@ function adminView() {
     currentAnswer: state.current != null ? (p.answers[state.current] || null) : null,
   }));
   return {
-    questions: QUESTIONS.map((x, i) => ({ id: i, q: x.q, word: x.word, count: counts[i], asked: state.asked.includes(i) })),
+    questions: QUESTIONS.map((x, i) => ({ id: i, q: x.q, word: x.word, correct: x.correct, options: OPTIONS[i], count: counts[i], asked: state.asked.includes(i) })),
     current: publicQuestion(),
     players,
   };
@@ -201,28 +144,26 @@ io.on('connection', socket => {
     cb({ ok: true });
   });
 
-  socket.on('player:answer', ({ text } = {}, cb = () => {}) => {
+  socket.on('player:answer', ({ choice } = {}, cb = () => {}) => {
     const p = state.players[socket.data.pid];
     if (!p) return cb({ error: 'השחקן לא נמצא.' });
     if (!p.board) return cb({ error: 'קודם צריך ליצור לוח.' });
     const qid = state.current;
     if (qid == null || state.closed) return cb({ error: 'אין כרגע שאלה פתוחה.' });
     if (p.answers[qid]) return cb({ error: 'כבר עניתם על השאלה הזו.' });
-    text = String(text || '').trim().slice(0, 80);
-    if (!text) return cb({ error: 'הקלידו תשובה.' });
-    const result = checkAnswer(qid, text);
-    const correct = !!result;
-    const typo = result === 'typo';
+    const text = String(choice || '');
+    if (!QUESTIONS[qid].options.includes(text)) return cb({ error: 'בחרו אחת מהאפשרויות.' });
+    const correct = QUESTIONS[qid].correct.includes(text);
     const onBoard = p.board.includes(qid);
     // נכון ובלוח: 2 | נכון ולא בלוח: 1 | שגוי אבל בלוח: 1 (והמילה מסומנת) | שגוי ולא בלוח: 0
     const points = correct ? (onBoard ? 2 : 1) : (onBoard ? 1 : 0);
-    p.answers[qid] = { text, correct, typo, onBoard, points, at: Date.now() };
+    p.answers[qid] = { text, correct, onBoard, points, at: Date.now() };
     p.score += points;
     if (onBoard && !p.covered.includes(qid)) p.covered.push(qid);
     if (onBoard && !correct) { p.missed = p.missed || []; if (!p.missed.includes(qid)) p.missed.push(qid); }
     if (!p.won && p.covered.length === BOARD_SIZE) { p.won = true; p.wonAt = Date.now(); }
     save(); sendPlayer(p); pushAdmin();
-    cb({ ok: true, correct, typo, onBoard, points, won: p.won, answer: QUESTIONS[qid].word });
+    cb({ ok: true, correct, onBoard, points, won: p.won });
   });
 
   // ----- admin -----
@@ -265,4 +206,4 @@ io.on('connection', socket => {
 });
 
 if (require.main === module) server.listen(PORT, () => console.log(`Bingo running on http://localhost:${PORT}  (admin: /admin)`));
-module.exports = { isCorrect, checkAnswer };
+module.exports = { OPTIONS };

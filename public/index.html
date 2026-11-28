@@ -66,13 +66,13 @@
         <div id="qBox" hidden>
           <div class="eyebrow">שאלה <span id="qNum" class="qnum tabnum"></span></div>
           <div id="qText" class="question"></div>
-          <form id="ansForm" class="row" style="margin-top:12px">
-            <input id="answer" type="text" autocomplete="off" placeholder="הקלידו את התשובה" maxlength="80">
-            <button type="submit">שליחה</button>
-          </form>
+          <div id="opts" class="opts" role="radiogroup" aria-labelledby="qText"></div>
+          <div class="row" style="margin-top:12px">
+            <button id="sendAns" type="button" disabled>שליחת התשובה</button>
+            <span id="pickHint" class="muted">בחרו תשובה אחת ולחצו על שליחה</span>
+          </div>
           <div id="ansErr" class="error"></div>
           <div id="feedback" class="feedback" hidden></div>
-          <div id="reveal" class="muted" hidden></div>
         </div>
       </div>
 
@@ -82,7 +82,7 @@
           <span id="coveredCount" class="pill tabnum">0 / 9</span>
         </div>
         <div id="board" class="board"></div>
-        <p class="muted" style="margin:0;font-size:.9rem">תשובה נכונה שנמצאת בלוח: 2 נקודות והמילה מוסתרת. תשובה נכונה שלא בלוח: נקודה אחת. תשובה שגויה כשהמילה בלוח: נקודה אחת והמילה מסומנת.</p>
+        <p class="muted" style="margin:0;font-size:.9rem">תשובה נכונה והמילה בלוח: 2 נקודות והמילה מוסתרת. תשובה נכונה והמילה לא בלוח: נקודה אחת. תשובה שגויה והמילה בלוח: נקודה אחת והמילה מסומנת.</p>
       </div>
     </div>
   </section>
@@ -107,6 +107,7 @@ const LS = 'bingoPlayerId';
 let me = null, words = [], counts = [], MAX = 9, SIZE = 9, question = null;
 const selected = new Set();
 let winShown = false;
+let choice = null;
 
 function getPid() { try { return localStorage.getItem(LS); } catch { return null; } }
 function setPid(v) { try { v ? localStorage.setItem(LS, v) : localStorage.removeItem(LS); } catch {} }
@@ -174,23 +175,38 @@ function renderQuestion() {
   $('qText').textContent = q.text;
   const a = me.answered;
   const canAnswer = !a && !q.closed;
-  $('answer').disabled = !canAnswer;
-  $('ansForm').querySelector('button').disabled = !canAnswer;
-  if ($('qText').dataset.qid !== String(q.id)) { $('qText').dataset.qid = q.id; $('answer').value = ''; $('ansErr').textContent = ''; }
+  if ($('qText').dataset.qid !== String(q.id)) { $('qText').dataset.qid = q.id; choice = null; $('ansErr').textContent = ''; }
+  const right = a ? a.correctOptions : (q.closed ? q.correct : null);
+  const box = $('opts'); box.innerHTML = '';
+  q.options.forEach((o, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'opt'; btn.setAttribute('role', 'radio');
+    const letter = document.createElement('span'); letter.className = 'opt-l'; letter.textContent = 'אבגד'[i];
+    const t = document.createElement('span'); t.textContent = o;
+    btn.append(letter, t);
+    const chosen = a ? a.text === o : choice === o;
+    btn.setAttribute('aria-checked', chosen ? 'true' : 'false');
+    if (chosen) btn.classList.add('chosen');
+    if (right && right.includes(o)) btn.classList.add('right');
+    if (a && chosen && !a.correct) btn.classList.add('wrong');
+    btn.disabled = !canAnswer;
+    btn.onclick = () => { choice = o; $('ansErr').textContent = ''; renderQuestion(); };
+    box.appendChild(btn);
+  });
+  $('sendAns').disabled = !canAnswer || !choice;
+  $('sendAns').parentElement.hidden = !canAnswer;
   const fb = $('feedback');
+  const list = arr => arr.join(' / ');
   if (a) {
     fb.hidden = false;
-    $('answer').value = a.text;
-    const spell = a.typo ? ' (שימו לב לכתיב הנכון: ' + a.answer + ')' : '';
-    if (a.correct && a.onBoard) { fb.className = 'feedback good'; fb.textContent = 'נכון! המילה מופיעה בלוח שלך וכוסתה. +2 נקודות' + spell; }
-    else if (a.correct) { fb.className = 'feedback good'; fb.textContent = 'נכון! המילה לא בלוח שלך. +1 נקודה' + spell; }
-    else if (a.onBoard) { fb.className = 'feedback bad'; fb.textContent = 'לא נכון הפעם – התשובה הנכונה היא: ' + a.answer + '. יש לך את התשובה בלוח, היא סומנה לך. +1 נקודה'; }
-    else { fb.className = 'feedback bad'; fb.textContent = 'לא נכון הפעם – התשובה הנכונה היא: ' + a.answer + '.'; }
+    const rightTxt = a.correctOptions.length > 1 ? 'התשובות הנכונות הן: ' + list(a.correctOptions) : 'התשובה הנכונה היא: ' + a.answer;
+    if (a.correct && a.onBoard) { fb.className = 'feedback good'; fb.textContent = 'נכון! המילה "' + a.answer + '" מופיעה בלוח שלך וכוסתה. +2 נקודות'; }
+    else if (a.correct) { fb.className = 'feedback good'; fb.textContent = 'נכון! +1 נקודה. המילה "' + a.answer + '" לא בלוח שלך.'; }
+    else if (a.onBoard) { fb.className = 'feedback bad'; fb.textContent = 'לא נכון הפעם – ' + rightTxt + '. יש לך את התשובה בלוח, היא סומנה לך. +1 נקודה'; }
+    else { fb.className = 'feedback bad'; fb.textContent = 'לא נכון הפעם – ' + rightTxt + '.'; }
   } else if (q.closed) {
-    fb.hidden = false; fb.className = 'feedback'; fb.textContent = 'השאלה נסגרה.';
+    fb.hidden = false; fb.className = 'feedback'; fb.textContent = 'השאלה נסגרה. התשובה הנכונה: ' + list(q.correct);
   } else fb.hidden = true;
-  $('reveal').hidden = !(q.closed && q.answer && !a);
-  if (q.closed && q.answer) $('reveal').textContent = 'התשובה הנכונה: ' + q.answer;
 }
 
 $('joinForm').onsubmit = e => {
@@ -211,10 +227,10 @@ $('makeBoard').onclick = () => {
     }
   });
 };
-$('ansForm').onsubmit = e => {
-  e.preventDefault();
-  $('ansErr').textContent = '';
-  socket.emit('player:answer', { text: $('answer').value }, r => { if (r.error) $('ansErr').textContent = r.error; });
+$('sendAns').onclick = () => {
+  if (!choice) return;
+  $('ansErr').textContent = ''; $('sendAns').disabled = true;
+  socket.emit('player:answer', { choice }, r => { if (r.error) { $('ansErr').textContent = r.error; renderQuestion(); } });
 };
 
 function showWin() {

@@ -40,7 +40,7 @@
         <div id="curBox" hidden>
           <div class="eyebrow">שאלה <span id="curNum" class="qnum tabnum"></span></div>
           <div id="curText" class="question"></div>
-          <div style="margin-top:8px">תשובה: <b id="curAns" style="color:var(--accent)"></b></div>
+          <div id="curOpts" class="opts"></div>
           <div class="stats" style="margin-top:12px">
             <div class="stat"><b id="stAnswered" class="tabnum">0</b>ענו</div>
             <div class="stat"><b id="stCorrect" class="tabnum">0</b>צדקו</div>
@@ -145,7 +145,16 @@ function render() {
   if (cur) {
     $('curNum').textContent = cur.number;
     $('curText').textContent = cur.text;
-    $('curAns').textContent = S.questions[cur.id].word;
+    const qd = S.questions[cur.id];
+    const picks = {}; S.players.forEach(p => { if (p.currentAnswer) picks[p.currentAnswer.text] = (picks[p.currentAnswer.text] || 0) + 1; });
+    const co = $('curOpts'); co.innerHTML = '';
+    qd.options.forEach((o, i) => {
+      const d = document.createElement('div'); d.className = 'opt' + (qd.correct.includes(o) ? ' right' : '');
+      const l = document.createElement('span'); l.className = 'opt-l'; l.textContent = 'אבגד'[i];
+      const t = document.createElement('span'); t.style.flex = '1'; t.textContent = o;
+      const c = document.createElement('span'); c.className = 'pill tabnum'; c.title = 'כמה משתתפים בחרו'; c.textContent = (picks[o] || 0);
+      d.append(l, t, c); co.appendChild(d);
+    });
     const ans = S.players.map(p => p.currentAnswer).filter(Boolean);
     $('stAnswered').textContent = ans.length;
     $('stCorrect').textContent = ans.filter(a => a.correct).length;
@@ -162,7 +171,9 @@ function render() {
     const n = document.createElement('span'); n.className = 'n tabnum'; n.textContent = q.id + 1;
     const body = document.createElement('span');
     const t = document.createElement('div'); t.textContent = q.q;
-    const a = document.createElement('div'); a.className = 'ans'; a.textContent = q.word + (q.asked ? ' · נשאלה' : '');
+    const a = document.createElement('div'); a.className = 'opt-list';
+    q.options.forEach(o => { const x = document.createElement('span'); x.textContent = o; if (q.correct.includes(o)) x.className = 'ok'; a.appendChild(x); });
+    if (q.asked) { const x = document.createElement('span'); x.textContent = 'נשאלה'; a.appendChild(x); }
     body.append(t, a);
     const c = document.createElement('span'); c.className = 'pill tabnum'; c.title = 'מספר הלוחות שבהם המילה מופיעה'; c.textContent = q.count + '/9';
     b.append(n, body, c);
@@ -196,7 +207,7 @@ function render() {
       const pill = document.createElement('span');
       const a = p.currentAnswer;
       pill.className = 'pill ' + (a.correct ? 'good' : 'bad');
-      pill.textContent = a.text + (a.typo ? ' (כתיב)' : '') + (!a.correct && a.onBoard ? ' (בלוח)' : '') + ' · ' + a.points + ' נק׳';
+      pill.textContent = a.text + (!a.correct && a.onBoard ? ' (בלוח)' : '') + ' · ' + a.points + ' נק׳';
       ca.appendChild(pill);
     } else if (cur && p.hasBoard) { ca.className = 'muted'; ca.textContent = '—'; }
     const act = td();
