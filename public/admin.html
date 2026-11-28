@@ -36,7 +36,7 @@
           <h2>השאלה המוצגת</h2>
           <span id="qState" class="pill"></span>
         </div>
-        <div id="curEmpty" class="muted">לא מוצגת שאלה. בחרו שאלה מהרשימה למטה כדי להציג אותה לכל התלמידים.</div>
+        <div id="curEmpty" class="muted">לא מוצגת שאלה. בחרו שאלה מהרשימה למטה כדי להציג אותה לכל המשתתפים.</div>
         <div id="curBox" hidden>
           <div class="eyebrow">שאלה <span id="curNum" class="qnum tabnum"></span></div>
           <div id="curText" class="question"></div>
@@ -45,6 +45,7 @@
             <div class="stat"><b id="stAnswered" class="tabnum">0</b>ענו</div>
             <div class="stat"><b id="stCorrect" class="tabnum">0</b>צדקו</div>
             <div class="stat"><b id="stOnBoard" class="tabnum">0</b>כיסו בלוח</div>
+            <div class="stat"><b id="stWrong" class="tabnum">0</b>טעו</div>
           </div>
           <div class="row" style="margin-top:12px">
             <button id="closeQ">סגירת השאלה וחשיפת התשובה</button>
@@ -58,7 +59,7 @@
           <h2>רשימת השאלות</h2>
           <span id="askedCount" class="pill tabnum"></span>
         </div>
-        <div class="muted" style="font-size:.9rem">לחיצה על שאלה מציגה אותה לכולם. המספר בצד הוא כמה תלמידים בחרו את התשובה ללוח.</div>
+        <div class="muted" style="font-size:.9rem">לחיצה על שאלה מציגה אותה לכולם. המספר בצד הוא כמה משתתפים בחרו את התשובה ללוח.</div>
         <div id="qlist" class="qlist"></div>
       </section>
     </div>
@@ -72,8 +73,12 @@
           <div class="stat"><b id="stWinners" class="tabnum">0</b>השלימו בינגו</div>
         </div>
         <div>
-          <div class="eyebrow">קישור לתלמידים</div>
+          <div class="eyebrow">קישור למשתתפים</div>
           <div class="row"><div id="playerLink" class="linkbox" style="flex:1 1 200px"></div><button id="copyLink" class="secondary icon-btn">העתקה</button></div>
+        </div>
+        <div>
+          <div class="eyebrow">לוח נקודות להצגה על המסך</div>
+          <div class="row"><div id="scoresLink" class="linkbox" style="flex:1 1 200px"></div><a id="openScores" href="/scores" target="_blank" rel="noopener"><button type="button" class="secondary icon-btn">פתיחה בחלון חדש</button></a></div>
         </div>
       </section>
 
@@ -85,12 +90,12 @@
             <tbody id="scores"></tbody>
           </table>
         </div>
-        <div id="noPlayers" class="muted">עדיין אין תלמידים. שלחו להם את הקישור למעלה.</div>
+        <div id="noPlayers" class="muted">עדיין אין משתתפים. שלחו להם את הקישור למעלה.</div>
       </section>
 
       <section class="card">
         <h3>איפוס המשחק</h3>
-        <div class="muted" style="font-size:.9rem">מוחק את כל התלמידים, הלוחות והנקודות.</div>
+        <div class="muted" style="font-size:.9rem">מוחק את כל המשתתפים, הלוחות והנקודות.</div>
         <div class="row">
           <button id="resetBtn" class="danger">איפוס משחק</button>
           <span id="resetConfirm" hidden class="row">
@@ -112,6 +117,7 @@ const PWK = 'bingoAdminPw';
 let S = null;
 
 $('playerLink').textContent = location.origin + '/';
+$('scoresLink').textContent = location.origin + '/scores';
 $('copyLink').onclick = () => {
   navigator.clipboard.writeText(location.origin + '/').then(() => { $('copyLink').textContent = 'הועתק'; setTimeout(() => $('copyLink').textContent = 'העתקה', 1500); })
     .catch(() => { const r = document.createRange(); r.selectNodeContents($('playerLink')); getSelection().removeAllRanges(); getSelection().addRange(r); });
@@ -143,7 +149,8 @@ function render() {
     const ans = S.players.map(p => p.currentAnswer).filter(Boolean);
     $('stAnswered').textContent = ans.length;
     $('stCorrect').textContent = ans.filter(a => a.correct).length;
-    $('stOnBoard').textContent = ans.filter(a => a.onBoard).length;
+    $('stOnBoard').textContent = ans.filter(a => a.onBoard && a.correct).length;
+    $('stWrong').textContent = ans.filter(a => !a.correct).length;
     $('closeQ').disabled = cur.closed;
   }
 
@@ -189,11 +196,11 @@ function render() {
       const pill = document.createElement('span');
       const a = p.currentAnswer;
       pill.className = 'pill ' + (a.correct ? 'good' : 'bad');
-      pill.textContent = a.text + ' · ' + a.points + ' נק׳';
+      pill.textContent = a.text + (a.typo ? ' (כתיב)' : '') + (!a.correct && a.onBoard ? ' (בלוח)' : '') + ' · ' + a.points + ' נק׳';
       ca.appendChild(pill);
     } else if (cur && p.hasBoard) { ca.className = 'muted'; ca.textContent = '—'; }
     const act = td();
-    const rm = document.createElement('button'); rm.className = 'secondary icon-btn'; rm.textContent = 'הסרה'; rm.title = 'הסרת התלמיד/ה מהמשחק';
+    const rm = document.createElement('button'); rm.className = 'secondary icon-btn'; rm.textContent = 'הסרה'; rm.title = 'הסרת המשתתף/ת מהמשחק';
     rm.onclick = () => {
       if (rm.dataset.armed) socket.emit('admin:removePlayer', { id: p.id });
       else { rm.dataset.armed = 1; rm.textContent = 'לאשר?'; rm.className = 'danger icon-btn'; setTimeout(() => { rm.dataset.armed = ''; rm.textContent = 'הסרה'; rm.className = 'secondary icon-btn'; }, 3000); }

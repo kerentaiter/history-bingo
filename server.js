@@ -37,6 +37,7 @@ function norm(s) {
     .replace(/[׳']/g, "'")
     .replace(/[^א-תa-zA-Z0-9' ]+/g, ' ') // סימני פיסוק
     .toLowerCase()
+    .replace(/[ךםןףץ]/g, c => ({ 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' })[c]) // אותיות סופיות
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -64,6 +65,41 @@ function isCorrect(qid, text) {
   return false;
 }
 
+// ---------- שגיאות כתיב ----------
+function lev(a, b) {
+  const m = a.length, n = b.length;
+  if (!m) return n; if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+function compact(s) { return [...variants(s)].map(v => v.replace(/ /g, '')).filter(Boolean); }
+function distTo(qid, inputs) {
+  const q = QUESTIONS[qid];
+  let best = Infinity, len = 0;
+  for (const a of q.aliases.concat([q.word])) for (const av of compact(a)) for (const iv of inputs) {
+    const d = lev(iv, av);
+    if (d < best) { best = d; len = av.length; }
+  }
+  return { d: best, len };
+}
+function tolerance(len) { return len <= 3 ? 0 : len <= 5 ? 1 : len <= 9 ? 2 : 3; }
+// 'exact' | 'typo' | false
+function checkAnswer(qid, text) {
+  if (isCorrect(qid, text)) return 'exact';
+  const inputs = compact(text);
+  if (!inputs.length) return false;
+  const t = distTo(qid, inputs);
+  if (t.d > tolerance(t.len)) return false;
+  // לא מקבלים אם התשובה קרובה יותר (או באותה מידה) למילה אחרת ברשימה
+  for (let i = 0; i < QUESTIONS.length; i++) if (i !== qid && distTo(i, inputs).d <= t.d) return false;
+  return 'typo';
+}
+
 // ---------- helpers ----------
 function wordCounts() {
   const counts = WORDS.map(() => 0);
@@ -78,8 +114,9 @@ function publicQuestion() {
 function playerView(p) {
   return {
     id: p.id, name: p.name, score: p.score, won: p.won,
-    board: p.board ? p.board.map(w => ({ id: w, word: WORDS[w].word, covered: p.covered.includes(w) })) : null,
-    answered: state.current != null ? (p.answers[state.current] || null) : null,
+    board: p.board ? p.board.map(w => ({ id: w, word: WORDS[w].word, covered: p.covered.includes(w), missed: (p.missed || []).includes(w) })) : null,
+    answered: state.current != null && p.answers[state.current]
+      ? Object.assign({ answer: QUESTIONS[state.current].word }, p.answers[state.current]) : null,
   };
 }
 function adminView() {
@@ -101,6 +138,7 @@ function adminView() {
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+app.get('/scores', (req, res) => res.sendFile(path.join(__dirname, 'public', 'scores.html')));
 app.get('/health', (req, res) => res.send('ok'));
 const server = http.createServer(app);
 const io = new Server(server);
@@ -110,14 +148,24 @@ function broadcastQuestion() { io.emit('question', publicQuestion()); }
 function sendPlayer(p) { io.to('p:' + p.id).emit('me', playerView(p)); }
 function sendAllPlayers() { Object.values(state.players).forEach(sendPlayer); }
 let adminTimer = null;
+function scoresView() {
+  return Object.values(state.players).filter(p => p.board)
+    .map(p => ({ name: p.name, score: p.score, won: p.won, wonAt: p.wonAt || null, covered: p.covered.length }));
+}
 function pushAdmin() {
   if (adminTimer) return;
-  adminTimer = setTimeout(() => { adminTimer = null; io.to('admins').emit('admin:state', adminView()); }, 150);
+  adminTimer = setTimeout(() => {
+    adminTimer = null;
+    io.to('admins').emit('admin:state', adminView());
+    io.to('scores').emit('scores', scoresView());
+  }, 150);
 }
 
 io.on('connection', socket => {
   socket.emit('words', { words: WORDS, counts: wordCounts(), max: MAX_PER_WORD, size: BOARD_SIZE });
   socket.emit('question', publicQuestion());
+
+  socket.on('scores:watch', () => { socket.join('scores'); socket.emit('scores', scoresView()); });
 
   // ----- player -----
   socket.on('player:hello', ({ playerId } = {}) => {
@@ -146,7 +194,7 @@ io.on('connection', socket => {
     if (uniq.length !== BOARD_SIZE) return cb({ error: `יש לבחור בדיוק ${BOARD_SIZE} מילים.` });
     const counts = wordCounts();
     const full = uniq.filter(w => counts[w] >= MAX_PER_WORD);
-    if (full.length) return cb({ error: 'המילים האלה כבר נבחרו על ידי 9 תלמידים: ' + full.map(w => WORDS[w].word).join(', ') + '. בחרו מילים אחרות.', full });
+    if (full.length) return cb({ error: 'המילים האלה כבר נבחרו על ידי 9 משתתפים: ' + full.map(w => WORDS[w].word).join(', ') + '. בחרו מילים אחרות.', full });
     p.board = uniq;
     // מילים שכבר נשאלו ונענו נכון קודם לא מכוסות אוטומטית — הלוח מתחיל נקי
     save(); sendPlayer(p); broadcastWords(); pushAdmin();
@@ -162,15 +210,19 @@ io.on('connection', socket => {
     if (p.answers[qid]) return cb({ error: 'כבר עניתם על השאלה הזו.' });
     text = String(text || '').trim().slice(0, 80);
     if (!text) return cb({ error: 'הקלידו תשובה.' });
-    const correct = isCorrect(qid, text);
-    const onBoard = correct && p.board.includes(qid);
-    const points = correct ? (onBoard ? 2 : 1) : 0;
-    p.answers[qid] = { text, correct, onBoard, points, at: Date.now() };
+    const result = checkAnswer(qid, text);
+    const correct = !!result;
+    const typo = result === 'typo';
+    const onBoard = p.board.includes(qid);
+    // נכון ובלוח: 2 | נכון ולא בלוח: 1 | שגוי אבל בלוח: 1 (והמילה מסומנת) | שגוי ולא בלוח: 0
+    const points = correct ? (onBoard ? 2 : 1) : (onBoard ? 1 : 0);
+    p.answers[qid] = { text, correct, typo, onBoard, points, at: Date.now() };
     p.score += points;
     if (onBoard && !p.covered.includes(qid)) p.covered.push(qid);
+    if (onBoard && !correct) { p.missed = p.missed || []; if (!p.missed.includes(qid)) p.missed.push(qid); }
     if (!p.won && p.covered.length === BOARD_SIZE) { p.won = true; p.wonAt = Date.now(); }
     save(); sendPlayer(p); pushAdmin();
-    cb({ ok: true, correct, onBoard, points, won: p.won });
+    cb({ ok: true, correct, typo, onBoard, points, won: p.won, answer: QUESTIONS[qid].word });
   });
 
   // ----- admin -----
@@ -187,10 +239,6 @@ io.on('connection', socket => {
     if (!QUESTIONS[qid]) return;
     state.current = qid; state.closed = false;
     if (!state.asked.includes(qid)) state.asked.push(qid);
-    else {
-      // שאלה שמוצגת שוב: מי שטעה יכול לנסות שוב
-      for (const p of Object.values(state.players)) if (p.answers[qid] && !p.answers[qid].correct) delete p.answers[qid];
-    }
     save(); broadcastQuestion(); sendAllPlayers(); pushAdmin();
   }));
   socket.on('admin:close', admin(() => {
@@ -217,4 +265,4 @@ io.on('connection', socket => {
 });
 
 if (require.main === module) server.listen(PORT, () => console.log(`Bingo running on http://localhost:${PORT}  (admin: /admin)`));
-module.exports = { isCorrect };
+module.exports = { isCorrect, checkAnswer };

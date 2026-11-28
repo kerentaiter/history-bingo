@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>בינגו אימפריאליזם · לוח הנקודות</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Secular+One&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="sb">
+  <header class="sb-head">
+    <div class="brand">
+      <div class="ball">B</div>
+      <div>
+        <h1>לוח הנקודות</h1>
+        <div class="eyebrow">בינגו אימפריאליזם · היסטוריה ט׳</div>
+      </div>
+    </div>
+    <span id="count" class="pill tabnum"></span>
+  </header>
+  <div id="conn" class="pill bad" hidden>אין חיבור לשרת. מתחבר מחדש…</div>
+  <div id="empty" class="card muted" style="font-size:1.3rem">עדיין אין משתתפים עם לוח. הנקודות יופיעו כאן ברגע שמשתתפים ייצרו לוחות.</div>
+  <ol id="list" class="sb-list"></ol>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const socket = io();
+socket.on('connect', () => { $('conn').hidden = true; socket.emit('scores:watch'); });
+socket.on('disconnect', () => { $('conn').hidden = false; });
+socket.on('scores', list => {
+  list.sort((a, b) => b.score - a.score || (a.wonAt || Infinity) - (b.wonAt || Infinity) || a.name.localeCompare(b.name, 'he'));
+  $('empty').hidden = list.length > 0;
+  $('count').textContent = list.length + ' משתתפים';
+  const ol = $('list'); ol.innerHTML = '';
+  let rank = 0, prev = null;
+  list.forEach((p, i) => {
+    if (p.score !== prev) { rank = i + 1; prev = p.score; }   // שוויון נקודות = אותו מקום
+    const li = document.createElement('li');
+    li.className = 'sb-row' + (rank <= 3 && p.score > 0 ? ' r' + rank : '');
+    const r = document.createElement('span'); r.className = 'sb-rank tabnum'; r.textContent = rank;
+    const n = document.createElement('span'); n.className = 'sb-name';
+    const nt = document.createElement('span'); nt.textContent = p.name; n.appendChild(nt);
+    if (p.won) { const w = document.createElement('span'); w.className = 'pill gold'; w.textContent = 'בינגו!'; n.appendChild(w); }
+    const s = document.createElement('span'); s.className = 'sb-pts tabnum';
+    s.textContent = p.score;
+    const sm = document.createElement('small'); sm.textContent = 'נק׳'; s.appendChild(sm);
+    li.append(r, n, s);
+    ol.appendChild(li);
+  });
+});
+</script>
+</body>
+</html>
