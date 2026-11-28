@@ -167,3 +167,13 @@ tr.winner td { background: color-mix(in srgb, var(--gold) 22%, transparent); }
 .opt-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .opt-list span { font-size: .8rem; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 .opt-list span.ok { border-color: var(--good); color: var(--good); font-weight: 500; }
+
+/* winner banner on the scoreboard */
+.champ { display: flex; align-items: center; gap: 22px; background: var(--accent); color: var(--accent-ink);
+  border-radius: var(--radius); padding: 22px 28px; animation: pop .5s ease-out; }
+.champ-ball { width: 84px; height: 84px; font-size: 2.6rem; }
+.champ-text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.champ h2 { font-size: clamp(1.8rem, 4.6vw, 3.2rem); overflow-wrap: anywhere; }
+.champ p { margin: 0; font-size: clamp(1.2rem, 2.8vw, 2rem); color: var(--gold); font-weight: 700; }
+.fx-page { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+@media (prefers-reduced-motion: reduce) { .champ { animation: none; } }

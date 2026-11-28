@@ -20,17 +20,41 @@
     </div>
     <span id="count" class="pill tabnum"></span>
   </header>
+  <section id="champ" class="champ" hidden aria-live="polite">
+    <div class="ball champ-ball">🏆</div>
+    <div class="champ-text">
+      <h2 id="champTitle"></h2>
+      <p id="champSub"></p>
+    </div>
+  </section>
   <div id="conn" class="pill bad" hidden>אין חיבור לשרת. מתחבר מחדש…</div>
   <div id="empty" class="card muted" style="font-size:1.3rem">עדיין אין משתתפים עם לוח. הנקודות יופיעו כאן ברגע שמשתתפים ייצרו לוחות.</div>
   <ol id="list" class="sb-list"></ol>
 </main>
+<canvas id="fx" class="fx-page" aria-hidden="true"></canvas>
 <script src="/socket.io/socket.io.js"></script>
+<script src="/fireworks.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const socket = io();
 socket.on('connect', () => { $('conn').hidden = true; socket.emit('scores:watch'); });
 socket.on('disconnect', () => { $('conn').hidden = false; });
+let fxTimer = null;
+socket.on('winner', () => {
+  Fireworks.start($('fx'));
+  clearTimeout(fxTimer); fxTimer = setTimeout(() => Fireworks.stop(), 12000);
+});
+function renderChamp(list) {
+  const winners = list.filter(p => p.won).sort((a, b) => a.wonAt - b.wonAt);
+  $('champ').hidden = !winners.length;
+  if (!winners.length) return;
+  const names = winners.map(p => 'ל־' + p.name);
+  const joined = names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' ו' + names[names.length - 1];
+  $('champTitle').textContent = 'כל הכבוד ' + joined + '!';
+  $('champSub').textContent = winners.length === 1 ? 'בוא/י לקבל את הפרס' : 'בואו לקבל את הפרס';
+}
 socket.on('scores', list => {
+  renderChamp(list);
   list.sort((a, b) => b.score - a.score || (a.wonAt || Infinity) - (b.wonAt || Infinity) || a.name.localeCompare(b.name, 'he'));
   $('empty').hidden = list.length > 0;
   $('count').textContent = list.length + ' משתתפים';

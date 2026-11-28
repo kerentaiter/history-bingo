@@ -10,6 +10,7 @@ const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'bingo2026';
 const BOARD_SIZE = 9;
 const MAX_PER_WORD = 9;
+const WIN_BONUS = 5;
 const DATA_FILE = path.join(__dirname, 'data.json');
 
 const WORDS = QUESTIONS.map((x, i) => ({ id: i, word: x.word }));
@@ -56,7 +57,7 @@ function publicQuestion() {
 }
 function playerView(p) {
   return {
-    id: p.id, name: p.name, score: p.score, won: p.won,
+    id: p.id, name: p.name, score: p.score, won: p.won, bonus: p.won ? WIN_BONUS : 0,
     board: p.board ? p.board.map(w => ({ id: w, word: WORDS[w].word, covered: p.covered.includes(w), missed: (p.missed || []).includes(w) })) : null,
     answered: state.current != null && p.answers[state.current]
       ? Object.assign({ answer: QUESTIONS[state.current].word, correctOptions: QUESTIONS[state.current].correct }, p.answers[state.current]) : null,
@@ -161,9 +162,14 @@ io.on('connection', socket => {
     p.score += points;
     if (onBoard && !p.covered.includes(qid)) p.covered.push(qid);
     if (onBoard && !correct) { p.missed = p.missed || []; if (!p.missed.includes(qid)) p.missed.push(qid); }
-    if (!p.won && p.covered.length === BOARD_SIZE) { p.won = true; p.wonAt = Date.now(); }
+    let justWon = false;
+    if (!p.won && p.covered.length === BOARD_SIZE) {
+      p.won = true; p.wonAt = Date.now(); p.score += WIN_BONUS; justWon = true;
+    }
     save(); sendPlayer(p); pushAdmin();
     cb({ ok: true, correct, onBoard, points, won: p.won });
+    // הודעה לכל הטלפונים ולמסך הנקודות
+    if (justWon) io.emit('winner', { id: p.id, name: p.name });
   });
 
   // ----- admin -----

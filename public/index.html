@@ -92,9 +92,19 @@
   <canvas id="fx"></canvas>
   <div class="win-box">
     <h1>כל הכבוד!</h1>
-    <p>השלמת את כל הבינגו.<br>אפשר לבוא לקחת את הפרס 🏆</p>
+    <p>ניצחת בבינגו! 🏆<br>קיבלת תוספת של 5 נקודות</p>
     <p id="winScore" class="tabnum" style="font-size:1.1rem;opacity:.85"></p>
     <button id="winClose" class="secondary" style="color:#fff;border-color:rgba(255,255,255,.5)">חזרה ללוח</button>
+  </div>
+</div>
+
+<div id="otherWin" class="win" hidden role="alertdialog" aria-labelledby="otherWinTitle">
+  <div class="win-box">
+    <div class="ball" style="width:72px;height:72px;font-size:2rem">B</div>
+    <h1 id="otherWinTitle" style="font-size:clamp(2rem,8vw,3.4rem)">יש מנצח במשחק!</h1>
+    <p id="otherWinName"></p>
+    <p>הסתכלו על המסך 👀</p>
+    <button id="otherWinClose" class="secondary" style="color:#fff;border-color:rgba(255,255,255,.5)">חזרה למשחק</button>
   </div>
 </div>
 
@@ -116,6 +126,11 @@ socket.on('connect', () => { $('conn').hidden = true; socket.emit('player:hello'
 socket.on('disconnect', () => { $('conn').hidden = false; });
 socket.on('words', d => { words = d.words; counts = d.counts; MAX = d.max; SIZE = d.size; renderPicker(); });
 socket.on('question', q => { question = q; renderQuestion(); });
+socket.on('winner', w => {
+  if (!me || w.id === me.id) return;           // המנצח רואה את מסך הניצחון שלו
+  $('otherWinName').textContent = w.name + ' השלים/ה את כל הלוח.';
+  $('otherWin').hidden = false;
+});
 socket.on('me', p => {
   if (!p) { if (me || getPid()) setPid(null); me = null; selected.clear(); winShown = false; }
   const prevWon = me && me.won;
@@ -235,10 +250,11 @@ $('sendAns').onclick = () => {
 
 function showWin() {
   $('win').hidden = false;
-  $('winScore').textContent = 'צברת ' + me.score + ' נקודות';
+  $('winScore').textContent = 'סך הכול: ' + me.score + ' נקודות';
   Fireworks.start($('fx'));
 }
 $('winClose').onclick = () => { $('win').hidden = true; Fireworks.stop(); };
+$('otherWinClose').onclick = () => { $('otherWin').hidden = true; };
 </script>
 </body>
 </html>
